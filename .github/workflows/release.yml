@@ -1,0 +1,62 @@
+name: Build & Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GOODBYEDPI_VERSION: "0.2.3rc3"
+  GOODBYEDPI_ZIP: "goodbyedpi-0.2.3rc3-2"
+  GOODBYEDPI_SHA256: "37f96b32d050dadcc930a639eba68e1ccd57ed5c04a5f77dfca908f01905a4c5"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pyinstaller
+
+      - name: Build exe
+        run: pyinstaller goodbyedpiTray.spec
+
+      - name: Download GoodbyeDPI
+        shell: pwsh
+        run: |
+          $url = "https://github.com/ValdikSS/GoodbyeDPI/releases/download/$env:GOODBYEDPI_VERSION/$env:GOODBYEDPI_ZIP.zip"
+          Invoke-WebRequest $url -OutFile goodbyedpi.zip
+          $hash = (Get-FileHash goodbyedpi.zip -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $env:GOODBYEDPI_SHA256) { throw "SHA256 uyuşmuyor: $hash" }
+          Expand-Archive goodbyedpi.zip -DestinationPath gdpi
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $out = "GoodbyeDPI-Tray"
+          $src = "gdpi/$env:GOODBYEDPI_ZIP"
+          New-Item -ItemType Directory $out, "$out/licenses" | Out-Null
+          Copy-Item dist/goodbyedpiTray.exe $out
+          Copy-Item "$src/x86_64/goodbyedpi.exe", "$src/x86_64/WinDivert.dll", "$src/x86_64/WinDivert64.sys" $out
+          Copy-Item "$src/licenses/*" "$out/licenses"
+          Copy-Item LICENSE "$out/licenses/LICENSE-goodbyedpitray.txt"
+          Compress-Archive $out -DestinationPath "$out.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GoodbyeDPI-Tray
+          path: GoodbyeDPI-Tray.zip
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: GoodbyeDPI-Tray.zip
