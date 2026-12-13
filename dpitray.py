@@ -5,7 +5,7 @@ import ctypes
 import threading
 import time
 import pystray
-from PIL import Image
+from PIL import Image, ImageDraw
 
 MUTEX_NAME = "Global\\GoodbyeDPITray_SingleInstance_Mutex"
 mutex = ctypes.windll.kernel32.CreateMutexW(None, False, MUTEX_NAME)
@@ -47,6 +47,45 @@ MODES = [
     {"name": "Mod 7 (wrong-chksum)", "args": ["-7"]},
     {"name": "Mod 9 (GoodbyeDPI varsayılanı)", "args": ["-9"]},
 ]
+
+
+def make_status_icon(running, size=64):
+    """Uygulama ikonunun sağ alt köşesine küçük bir durum rozeti ekler:
+    çalışıyorsa yeşil nokta, durmuşsa kırmızı çarpı."""
+    scale = 4  # kenarların yumuşak olması için büyük çizip küçültüyoruz
+    big = size * scale
+    base = Image.open(ICON_PATH).convert("RGBA").resize((big, big), Image.LANCZOS)
+    overlay = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+
+    d = int(big * 0.34)  # rozet çapı (16px tepside ~5px)
+    x1, y1 = big - 1, big - 1
+    x0, y0 = x1 - d, y1 - d
+    outline = int(d * 0.14)
+
+    if running:
+        draw.ellipse((x0, y0, x1, y1), fill=(20, 20, 20, 255))
+        draw.ellipse(
+            (x0 + outline, y0 + outline, x1 - outline, y1 - outline),
+            fill=(46, 204, 64, 255),
+        )
+    else:
+        pad = int(d * 0.18)
+        stroke = int(d * 0.22)
+        lines = [
+            ((x0 + pad, y0 + pad), (x1 - pad, y1 - pad)),
+            ((x0 + pad, y1 - pad), (x1 - pad, y0 + pad)),
+        ]
+        for a, b in lines:  # koyu kenar, açık arka planlarda da görünsün
+            draw.line((a, b), fill=(20, 20, 20, 255), width=stroke + outline * 2)
+        for a, b in lines:
+            draw.line((a, b), fill=(230, 40, 40, 255), width=stroke)
+
+    return Image.alpha_composite(base, overlay).resize((size, size), Image.LANCZOS)
+
+
+ICON_ON = make_status_icon(True)
+ICON_OFF = make_status_icon(False)
 
 
 class DpiApp:
@@ -98,6 +137,7 @@ class DpiApp:
 
 
 def refresh(app, icon):
+    icon.icon = ICON_ON if app.running else ICON_OFF
     if app.running:
         icon.title = f"GoodbyeDPI ({app.current_mode['name']}) - Çalışıyor"
     else:
@@ -191,7 +231,7 @@ if app.error:
 
 icon = pystray.Icon(
     "goodbyedpi",
-    Image.open(ICON_PATH),
+    ICON_ON if app.running else ICON_OFF,
     f"GoodbyeDPI ({app.current_mode['name']}) - {'Çalışıyor' if app.running else 'Durdu'}",
     menu=build_menu(app, None),
 )
